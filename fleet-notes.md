@@ -23,6 +23,13 @@ assigned across multiple robots.
 - Positions are arbitrary coordinates, not fixed waypoints. Resolved through a
   generic position registry/API (hashmap-style: label -> coords, e.g. pos a, b,
   c...) so any map can be uploaded and just needs its positions defined.
+- Robot assignment: every free robot plans a path to the task's destination, and the
+  shortest path wins (real Nav2 path length, not straight-line distance). This is
+  the in-fleet version of Open-RMF's cost bidding.
+- Built our own dispatcher instead of adopting Open-RMF, but with RMF-shaped pieces:
+  a dispatcher, a per-robot adapter that is the only thing talking to Nav2, and a
+  position registry. Integrating with RMF later (e.g. via `free_fleet`) would be a
+  refactor, not a rewrite.
 
 **Fleet / robot capabilities**
 - Robot count: start small, but design for an expandable fleet (not hardcoded to N).
@@ -41,7 +48,32 @@ assigned across multiple robots.
 - Real platform: diff-drive, fully custom. Details (microcontroller/compute,
   how much code ports unchanged) TBD once sim is working.
 
+## Roadmap
+
+**Home position (AprilTag-anchored)**
+- Each robot starts in a specific corner of the map: its "home" location.
+- Home is ground truth, marked in the map with an AprilTag. A robot sets its home
+  pose from the tag, so the position doesn't depend on odometry or AMCL drift.
+- Robots return home after finishing a task or a set of tasks.
+- Home is an entry in the position registry, like any other labeled position.
+- Hardware rollout: prototype AprilTag detection on the Pi 4 first. Once it works,
+  bring it to the Pi 5 (Humble in Docker) and the Jetson Nano.
+
+**Later: AprilTags at pickup / drop-off**
+- Tags at pickup and drop-off locations confirm the robot is at the right spot.
+- Tags link to an internal API that the central coordinator keeps up to date, so a
+  scanned tag can be checked against what the coordinator expects: right location,
+  right object.
+
 ## Still open
+- Camera for AprilTag detection: which sensor on a per-robot budget (Pi camera?),
+  and where it mounts.
+- What happens to a failed task: currently dropped and logged. Retry, or report it
+  back to whoever submitted it?
+- A task whose destination no robot can reach blocks the head of the queue (it's
+  retried every second). Needs a timeout or a "skip and come back" rule.
+- One home corner per robot (current sim setup) or a shared home area. Shared needs coordination when
+  several robots return at once.
 - Exact priority weighting formula (which factors, what weights).
 - Fleet size target for first sim pass.
 - Microcontroller/compute choice for the real robots.

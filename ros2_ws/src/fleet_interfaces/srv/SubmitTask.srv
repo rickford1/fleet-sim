@@ -1,0 +1,15 @@
+# Submit a task to the fleet dispatcher.
+
+# Where to send a robot: a label from fleet_bringup/config/positions.yaml
+# (e.g. "pos_a"), or "home_<robot>".
+string destination
+# Higher runs first. Ties go to whichever task was submitted first.
+int32 priority
+# Jumps ahead of every non-override task. If no robot is free, it preempts the
+# robot that can get there fastest, and that robot's task goes back in the queue.
+bool override
+---
+bool accepted
+string task_id
+# Why the task was rejected, or a short confirmation.
+string message

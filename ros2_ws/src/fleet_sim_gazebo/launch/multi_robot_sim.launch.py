@@ -53,6 +53,7 @@ def generate_launch_description():
                 '-x', str(robot['x']),
                 '-y', str(robot['y']),
                 '-z', '0.05',
+                '-Y', str(robot.get('yaw', 0.0)),
             ],
             output='screen',
         )

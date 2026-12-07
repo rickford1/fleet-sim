@@ -9,13 +9,26 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 
-def params_for(params_file, namespace):
-    """Fill in <robot_namespace> in nav2_params.yaml for one robot."""
+def params_for(params_file, robot):
+    """nav2_params.yaml for one robot from robots.yaml.
+
+    Fills in <robot_namespace>, and tells AMCL the robot starts at its home pose
+    (standing in for the home AprilTag), so no manual 2D Pose Estimate is needed.
+    """
+    name = robot['name']
     with open(params_file, 'r') as f:
-        text = f.read().replace('<robot_namespace>', f'/{namespace}' if namespace else '')
+        params = yaml.safe_load(f.read().replace('<robot_namespace>', f'/{name}'))
+    amcl = params['amcl']['ros__parameters']
+    amcl['set_initial_pose'] = True
+    amcl['initial_pose'] = {
+        'x': float(robot['x']),
+        'y': float(robot['y']),
+        'z': 0.0,
+        'yaw': float(robot.get('yaw', 0.0)),
+    }
     out = tempfile.NamedTemporaryFile(
-        'w', suffix='.yaml', prefix=f'nav2_params_{namespace or "single"}_', delete=False)
-    out.write(text)
+        'w', suffix='.yaml', prefix=f'nav2_params_{name}_', delete=False)
+    yaml.safe_dump(params, out)
     out.close()
     return out.name
 
@@ -47,7 +60,7 @@ def generate_launch_description():
                     'namespace': name,
                     'use_namespace': 'True',
                     'map': map_file,
-                    'params_file': params_for(base_params, name),
+                    'params_file': params_for(base_params, robot),
                     'use_sim_time': 'true',
                 }.items(),
             )
@@ -62,6 +75,22 @@ def generate_launch_description():
             name='fleet_state',
             output='screen',
             parameters=[{'use_sim_time': True, 'robots_file': robots_file}],
+        )
+    )
+
+    # Takes tasks on /fleet/submit_task, assigns each to the robot with the shortest
+    # path to it, and sends robots home when the queue is empty.
+    actions.append(
+        Node(
+            package='fleet_coordinator',
+            executable='dispatcher',
+            name='dispatcher',
+            output='screen',
+            parameters=[{
+                'use_sim_time': True,
+                'robots_file': robots_file,
+                'positions_file': os.path.join(fleet_pkg, 'config', 'positions.yaml'),
+            }],
         )
     )
 

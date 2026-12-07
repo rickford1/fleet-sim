@@ -3,11 +3,15 @@
 <package format="3">
   <name>fleet_coordinator</name>
   <version>0.0.0</version>
-  <description>Central fleet coordination: shares robot positions so robots avoid each other.</description>
+  <description>Central fleet coordination: task dispatch and shared robot positions.</description>
   <maintainer email="rickfriedman@vt.edu">rick</maintainer>
   <license>TODO: License declaration</license>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>fleet_interfaces</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>sensor_msgs_py</exec_depend>
   <exec_depend>std_msgs</exec_depend>

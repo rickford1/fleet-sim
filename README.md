@@ -83,6 +83,35 @@ Set a Nav2 goal for one robot specifically in RViz: use the Displays panel to se
 `ros2 launch nav2_bringup rviz_launch.py namespace:=robot1 use_namespace:=True` (and
 again with `robot2`, etc.).
 
+## Dispatching tasks
+
+`multi_robot_navigation.launch.py` also starts the fleet coordinator
+(`fleet_coordinator` package):
+
+- **`dispatcher`** takes tasks, picks a robot for each and sends it there. Each free
+  robot plans a path to the destination, and the shortest *path* (not straight-line
+  distance) wins. When the queue is empty, robots drive back home.
+- **`fleet_state`** shares every robot's position with the others' Nav2 costmaps, so
+  they avoid each other.
+
+Each robot starts at its home corner (its pose in `robots.yaml`), and AMCL is told
+it's there, so robots are localized at startup with no 2D Pose Estimate needed.
+Destinations are named in `fleet_bringup/config/positions.yaml` (`pos_a` to `pos_d`),
+plus `home_robot1` and `home_robot2`.
+
+Submit a task:
+```
+source /opt/ros/humble/setup.bash
+source ros2_ws/install/setup.bash
+ros2 service call /fleet/submit_task fleet_interfaces/srv/SubmitTask "{destination: pos_a, priority: 1}"
+```
+
+- Higher `priority` runs first; ties go to the oldest task.
+- `override: true` jumps the queue. If no robot is free, it preempts the robot that can
+  get there fastest, and that robot's task goes back in the queue.
+- Watch the Terminal 2 output for `[dispatcher]` lines: what was queued, who got it and
+  each robot's path cost, and arrivals.
+
 ## Sensor fusion (IMU + wheel odom)
 
 Each robot has a simulated IMU in addition to the lidar. A `robot_localization` EKF

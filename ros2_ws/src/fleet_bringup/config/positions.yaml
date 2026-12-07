@@ -1,0 +1,14 @@
+# Position registry: named places on the map that tasks can send a robot to.
+# Coordinates are in the map frame, in metres; yaw (radians) is the heading the
+# robot ends up facing and defaults to 0 (facing +x).
+#
+# Homes are not listed here: each robot's spawn pose in robots.yaml is
+# registered automatically as "home_<name>".
+#
+# The room is 10 x 10 m centred on the origin, with a crate at (2, 2) and a
+# shelf at (-2, -1.5).
+positions:
+  pos_a: {x: 3.5, y: 3.5}
+  pos_b: {x: -3.5, y: 3.5, yaw: 3.1416}
+  pos_c: {x: 0.0, y: -3.5, yaw: -1.5708}
+  pos_d: {x: 0.0, y: 1.5, yaw: 1.5708}

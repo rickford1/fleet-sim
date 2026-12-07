@@ -2,10 +2,18 @@
 # fleet_sim_gazebo's multi_robot_sim.launch.py and fleet_navigation's
 # multi_robot_navigation.launch.py both read this file - add, remove, or
 # reposition a robot here and both pick it up automatically.
+#
+# Each robot's spawn pose is also its home: it starts there, AMCL is told it is
+# there (standing in for the AprilTag that will mark home on the real floor), and
+# the dispatcher sends it back there when the task queue is empty. Each one shows
+# up in the position registry as "home_<name>". yaw is in radians (1.5708 = facing
+# +y, into the room).
 robots:
   - name: robot1
-    x: -1.5
-    y: 0.0
+    x: -4.0
+    y: -4.0
+    yaw: 1.5708
   - name: robot2
-    x: 1.5
-    y: 0.0
+    x: 4.0
+    y: -4.0
+    yaw: 1.5708

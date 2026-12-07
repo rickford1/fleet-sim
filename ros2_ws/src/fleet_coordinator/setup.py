@@ -14,11 +14,12 @@ setup(
     zip_safe=True,
     maintainer='rick',
     maintainer_email='rickfriedman@vt.edu',
-    description='Central fleet coordination: shares robot positions so robots avoid each other.',
+    description='Central fleet coordination: task dispatch and shared robot positions.',
     license='TODO: License declaration',
     entry_points={
         'console_scripts': [
             'fleet_state = fleet_coordinator.fleet_state:main',
+            'dispatcher = fleet_coordinator.dispatcher:main',
         ],
     },
 )
