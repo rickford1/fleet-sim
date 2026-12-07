@@ -14,6 +14,10 @@ run next and assigns it to a robot:
   * When the queue is empty, free robots drive back to their home.
 
 A task that fails (Nav2 gives up) is dropped and logged, not retried.
+
+/fleet/recall (std_srvs/Trigger) drops every task, queued and in progress, and
+sends every robot home. The dispatcher's state is published on /fleet/status
+(fleet_interfaces/FleetStatus) for the GUI and anything else that wants it.
 """
 import itertools
 import os
@@ -22,7 +26,10 @@ from dataclasses import dataclass
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_srvs.srv import Trigger
 
+from fleet_interfaces.msg import FleetStatus, RobotStatus, TaskInfo
 from fleet_interfaces.srv import SubmitTask
 from fleet_coordinator.registry import home_label, load_positions, load_robots
 from fleet_coordinator.robot_adapter import RobotAdapter
@@ -43,6 +50,10 @@ class Task:
     def __str__(self):
         flag = ', OVERRIDE' if self.override else ''
         return f'{self.id} (-> {self.destination}, priority {self.priority}{flag})'
+
+    def to_msg(self):
+        return TaskInfo(id=self.id, destination=self.destination,
+                        priority=self.priority, override=self.override)
 
 
 class Dispatcher(Node):
@@ -75,6 +86,11 @@ class Dispatcher(Node):
         self._round_ids = itertools.count(1)
 
         self.create_service(SubmitTask, '/fleet/submit_task', self._on_submit)
+        self.create_service(Trigger, '/fleet/recall', self._on_recall)
+        # Transient local: a GUI that starts later still gets the latest status at once.
+        self.status_pub = self.create_publisher(
+            FleetStatus, '/fleet/status',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(1.0, self._tick)
 
         names = ', '.join(r.name for r in self.robots)
@@ -95,15 +111,42 @@ class Dispatcher(Node):
                     request.override, seq)
         self.queue.append(task)
         self.get_logger().info(f'Queued {task}')
+        self._publish_status()
 
         response.accepted = True
         response.task_id = task.id
         response.message = f'Queued; {len(self.queue)} task(s) waiting'
         return response
 
+    def _on_recall(self, request, response):
+        dropped = self.queue + [t for t in self.assignment.values() if t is not None]
+        self.queue = []
+        self._round = None  # any cost answers still in flight are ignored
+        sent = 0
+        for robot in self.robots:
+            name = robot.name
+            self.assignment[name] = None
+            if name in self.parked and name not in self.homing:
+                continue  # already home (or parked after a failed trip home)
+            if not robot.is_ready():
+                continue  # Nav2 not up, nothing to send a goal to
+            self.homing.add(name)
+            self.parked.discard(name)
+            robot.navigate(robot.home, lambda ok, r=robot: self._on_home(r, ok))
+            sent += 1
+
+        response.success = True
+        response.message = f'Sent {sent} robot(s) home, dropped {len(dropped)} task(s)'
+        self.get_logger().warn(
+            f'RECALL: {response.message}'
+            + (f' ({", ".join(t.id for t in dropped)})' if dropped else ''))
+        self._publish_status()
+        return response
+
     # ---- assignment --------------------------------------------------------
 
     def _tick(self):
+        self._publish_status()
         if self._round is not None:
             if self._elapsed(self._round['started']) > self.cost_timeout:
                 self._decide(self._round['id'])  # a planner never answered
@@ -175,6 +218,7 @@ class Dispatcher(Node):
         self.parked.discard(robot.name)
         robot.navigate(self.positions[task.destination],
                        lambda ok: self._on_task_done(robot, task, ok))
+        self._publish_status()
 
     def _on_task_done(self, robot, task, succeeded):
         if self.assignment[robot.name] is not task:
@@ -188,6 +232,7 @@ class Dispatcher(Node):
                 'dropping it')
         if task.destination == home_label(robot.name):
             self.parked.add(robot.name)
+        self._publish_status()
 
     # ---- going home --------------------------------------------------------
 
@@ -200,6 +245,7 @@ class Dispatcher(Node):
             self.homing.add(name)
             self.get_logger().info(f'Queue empty: sending {name} home')
             robot.navigate(robot.home, lambda ok, r=robot: self._on_home(r, ok))
+            self._publish_status()
 
     def _on_home(self, robot, succeeded):
         self.homing.discard(robot.name)
@@ -208,6 +254,30 @@ class Dispatcher(Node):
             self.get_logger().info(f'{robot.name} is home')
         else:
             self.get_logger().warn(f'{robot.name} could not get home; leaving it where it is')
+        self._publish_status()
+
+    # ---- status ------------------------------------------------------------
+
+    def _robot_state(self, robot):
+        name = robot.name
+        if self.assignment[name] is not None:
+            return 'working'
+        if name in self.homing:
+            return 'homing'
+        if not robot.is_ready():
+            return 'offline'
+        return 'home' if name in self.parked else 'idle'
+
+    def _publish_status(self):
+        msg = FleetStatus(stamp=self.get_clock().now().to_msg(),
+                          positions=sorted(self.positions))
+        for robot in self.robots:
+            task = self.assignment[robot.name]
+            msg.robots.append(RobotStatus(
+                name=robot.name, state=self._robot_state(robot),
+                task=task.to_msg() if task else TaskInfo()))
+        msg.queue = [t.to_msg() for t in sorted(self.queue, key=Task.sort_key)]
+        self.status_pub.publish(msg)
 
     def _elapsed(self, start):
         return (self.get_clock().now() - start).nanoseconds * 1e-9

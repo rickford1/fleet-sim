@@ -112,6 +112,29 @@ ros2 service call /fleet/submit_task fleet_interfaces/srv/SubmitTask "{destinati
 - Watch the Terminal 2 output for `[dispatcher]` lines: what was queued, who got it and
   each robot's path cost, and arrivals.
 
+Recall the fleet (drops every task, queued and in progress, and sends every robot home):
+```
+ros2 service call /fleet/recall std_srvs/srv/Trigger
+```
+
+The dispatcher's live state (each robot's state and task, plus the queue) is on
+`/fleet/status`:
+```
+ros2 topic echo /fleet/status
+```
+
+### Dispatcher GUI
+
+A small window that does all of the above: shows each robot's state and task and the
+queue, submits tasks, and has a "Recall all robots" button.
+```
+source /opt/ros/humble/setup.bash
+source ros2_ws/install/setup.bash
+ros2 run fleet_gui dispatcher_gui
+```
+It talks only to the dispatcher, so it can be opened and closed at any time while the
+sim is running.
+
 ## Sensor fusion (IMU + wheel odom)
 
 Each robot has a simulated IMU in addition to the lidar. A `robot_localization` EKF
