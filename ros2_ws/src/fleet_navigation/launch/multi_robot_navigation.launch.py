@@ -39,6 +39,51 @@ def launch_setup(context):
             )
         )
 
+    # Camera robots: apriltag_ros finds tags in the camera image and publishes each
+    # as a TF frame; tag_localizer turns a tag seen while stopped into an AMCL reset.
+    tags = site.tags
+    for robot in site.camera_robots():
+        if not tags:
+            break
+        name = robot['name']
+        actions.append(Node(
+            package='apriltag_ros',
+            executable='apriltag_node',
+            name='apriltag',
+            namespace=name,
+            output='screen',
+            parameters=[{
+                'use_sim_time': True,
+                'image_transport': 'raw',
+                'family': '36h11',
+                'size': float(tags[0]['size']),
+                'max_hamming': 0,
+                'detector.threads': 1,
+                'detector.decimate': 1.0,
+            }],
+            remappings=[
+                ('image_rect', 'camera/image_raw'),
+                ('camera_info', 'camera/camera_info'),
+                ('/tf', 'tf'),
+                ('/tf_static', 'tf_static'),
+            ],
+        ))
+        actions.append(Node(
+            package='fleet_localization',
+            executable='tag_localizer.py',
+            name='tag_localizer',
+            namespace=name,
+            output='screen',
+            parameters=[{
+                'use_sim_time': True,
+                'tag_ids': [int(t['id']) for t in tags],
+                'tag_x': [float(t['x']) for t in tags],
+                'tag_y': [float(t['y']) for t in tags],
+                'tag_yaw': [float(t['yaw']) for t in tags],
+            }],
+            remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
+        ))
+
     # Publishes every other robot's footprint into each robot's costmap, so robots
     # avoid each other based on known positions rather than needing to see each other.
     actions.append(

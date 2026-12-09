@@ -8,11 +8,12 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 from fleet_bringup.site import (
-    DEFAULT_SITE, available_sites, load_site)
+    DEFAULT_SITE, available_sites, load_site, tag_spawn_args)
 
 
 def launch_setup(context):
     gazebo_pkg = get_package_share_directory('gazebo_ros')
+    sim_pkg = get_package_share_directory('fleet_sim_gazebo')
     description_pkg = get_package_share_directory('fleet_robot_description')
     localization_pkg = get_package_share_directory('fleet_localization')
 
@@ -27,6 +28,16 @@ def launch_setup(context):
 
     actions = [gazebo]
 
+    # The site's AprilTags (tags.yaml), on the walls.
+    materials = os.path.join(sim_pkg, 'models', 'apriltag', 'materials')
+    for tag in site.tags:
+        actions.append(Node(
+            package='gazebo_ros',
+            executable='spawn_entity.py',
+            arguments=tag_spawn_args(tag, materials),
+            output='screen',
+        ))
+
     # One namespaced robot per entry in the site's robots.yaml, spawned at its home.
     for robot in site.robots:
         name = robot['name']
@@ -38,6 +49,7 @@ def launch_setup(context):
             launch_arguments={
                 'use_sim_time': 'true',
                 'namespace': name,
+                'camera': str(bool(robot.get('camera', False))).lower(),
             }.items(),
         )
 

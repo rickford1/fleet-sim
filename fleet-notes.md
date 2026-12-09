@@ -60,6 +60,9 @@ assigned across multiple robots.
   pose from the tag, so the position doesn't depend on odometry or AMCL drift.
 - Robots return home after finishing a task or a set of tasks.
 - Home is an entry in the position registry, like any other labeled position.
+- In sim (2026-12-08): camera robots (`camera: true` in robots.yaml) run apriltag_ros
+  plus a tag_localizer that resets AMCL from the home tag whenever the robot stops in
+  front of it. One codebase with a per-robot flag, not a camera branch.
 - Hardware rollout: prototype AprilTag detection on the Pi 4 first. Once it works,
   bring it to the Pi 5 (Humble in Docker) and the Jetson Nano.
 
@@ -77,8 +80,10 @@ assigned across multiple robots.
   right object.
 
 ## Still open
-- Camera for AprilTag detection: which sensor on a per-robot budget (Pi camera?),
-  and where it mounts.
+- Camera for AprilTag detection: which sensor on a per-robot budget (Pi Camera Module
+  v2 or a clone; a spare USB webcam is fine for the Pi 4 prototype), and where it
+  mounts. The same camera can do object detection on the Jetson Nano (the Pi 4 is too
+  slow for that); a mono camera can't feed Nav2's costmap, since it has no depth.
 - What happens to a failed task: currently dropped and logged. Retry, or report it
   back to whoever submitted it?
 - A task whose destination no robot can reach blocks the head of the queue (it's

@@ -3,15 +3,20 @@
 # add, remove, or reposition a robot here and both pick it up automatically.
 #
 # Each robot's spawn pose is also its home: it starts there, AMCL is told it is
-# there (standing in for the AprilTag that will mark home on the real floor), and
-# the dispatcher sends it back there when the task queue is empty. Each one shows
-# up in the position registry as "home_<name>". yaw is in radians (1.5708 = facing
-# +y, into the room).
+# there, and the dispatcher sends it back there when the task queue is empty. Each
+# one shows up in the position registry as "home_<name>". yaw is in radians
+# (1.5708 = facing +y, into the room).
+#
+# camera: true gives a robot the front camera plus AprilTag localization: whenever
+# it stops in front of a tag from tags.yaml, AMCL is reset to the tag's ground
+# truth. A camera robot's home faces its home tag on the wall (yaw -1.5708).
+# Robots without a camera (the default) skip all of that.
 robots:
   - name: robot1
     x: -4.0
     y: -4.0
-    yaw: 1.5708
+    yaw: -1.5708
+    camera: true
   - name: robot2
     x: 4.0
     y: -4.0

@@ -20,7 +20,41 @@ See [fleet-notes.md](fleet-notes.md) for the full design notes and open question
 
 ## Running the sim
 
-Requires ROS 2 Humble and `ros-humble-gazebo-ros-pkgs` installed. Build the workspace first:
+### Requirements
+
+Ubuntu 22.04 with ROS 2 Humble (`ros-humble-desktop`, which includes RViz and
+robot_state_publisher). Then:
+
+```
+sudo apt install \
+  ros-humble-gazebo-ros-pkgs \
+  ros-humble-navigation2 ros-humble-nav2-bringup \
+  ros-humble-slam-toolbox \
+  ros-humble-robot-localization \
+  ros-humble-xacro \
+  ros-humble-teleop-twist-keyboard \
+  ros-humble-apriltag-ros \
+  python3-tk python3-yaml \
+  python3-colcon-common-extensions
+```
+
+| Package | Used for |
+|---|---|
+| `gazebo-ros-pkgs` | Gazebo Classic 11 and its ROS plugins (lidar, IMU, camera, diff drive) |
+| `navigation2`, `nav2-bringup` | Nav2 per robot: AMCL, planner, controller, map server, `map_saver_cli` |
+| `slam-toolbox` | mapping a site |
+| `robot-localization` | the EKF fusing wheel odometry with the IMU |
+| `xacro` | building the robot model |
+| `teleop-twist-keyboard` | driving by hand |
+| `apriltag-ros` | AprilTag detection on camera robots |
+| `python3-tk` | the dispatcher GUI |
+| `python3-yaml` | reading the site files |
+
+Only to regenerate the AprilTag textures (`make_apriltag_textures.py`): OpenCV 4.7 or
+newer, since Ubuntu's `python3-opencv` (4.5) is too old: `pip install --user
+"opencv-python>=4.7"`.
+
+### Build
 
 ```
 cd ros2_ws
@@ -39,6 +73,7 @@ is a folder under `ros2_ws/src/fleet_bringup/config/sites/<name>/`:
 | `robots.yaml` | the robots and their spawn poses, which are also their homes |
 | `positions.yaml` | the position registry: named task destinations |
 | `map.yaml` / `map.pgm` | the saved SLAM map Nav2 localizes against |
+| `tags.yaml` | AprilTags on the walls, in map coordinates (optional) |
 
 One site exists so far: **`room`**, a 10 × 10 m room with two obstacles. To add another
 world, copy its folder, point `site.yaml` at the new world, and map it (see *Mapping a
@@ -199,6 +234,34 @@ are read-only). The same edits work from the command line:
 ```
 ros2 service call /fleet/set_position fleet_interfaces/srv/SetPosition "{label: dock_1, x: 2.0, y: -2.5, yaw: 0.0}"
 ros2 service call /fleet/remove_position fleet_interfaces/srv/RemovePosition "{label: dock_1}"
+```
+
+## AprilTag localization (camera robots)
+
+A robot with `camera: true` in `robots.yaml` gets a front camera (640×480, like a Pi
+Camera Module), and AMCL gets corrected from AprilTags. Robots without the flag run
+exactly as before, so one codebase covers a mixed fleet. In the `room` site, robot1
+has a camera and robot2 doesn't.
+
+How it works:
+- The site's `tags.yaml` lists each tag's ID and map pose. The sim puts them on the
+  walls; on a real floor they're printed tags. There's one in front of each home, and
+  a camera robot's home faces its tag.
+- `apriltag_ros` finds tags in the camera image and publishes each as a TF frame.
+- `tag_localizer` (`fleet_localization`) waits until the robot has been stopped for
+  1 s in front of a known tag, averages 10 detections, and compares the pose the tag
+  implies with AMCL's. If AMCL is off by more than 2 cm or 1°, it resets AMCL to the
+  tag pose. It logs the difference either way, so you can see how far AMCL drifted.
+
+Needs `ros-humble-apriltag-ros` (see *Requirements*).
+
+To watch it: in robot1's RViz, add an **Image** display on `/robot1/camera/image_raw`.
+Send robot1 on a task; when it comes home, Terminal 2 prints a `[tag_localizer]` line
+with how far off AMCL was.
+
+To add tag IDs, generate their textures (the outputs are committed):
+```
+python3 ros2_ws/src/fleet_sim_gazebo/tools/make_apriltag_textures.py 0 1 2
 ```
 
 ## Sensor fusion (IMU + wheel odom)

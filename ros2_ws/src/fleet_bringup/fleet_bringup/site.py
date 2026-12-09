@@ -6,10 +6,12 @@ Each site is a folder under fleet_bringup/config/sites/<name>/:
   robots.yaml     the robots, their spawn poses, which are also their homes
   positions.yaml  the position registry (named task destinations)
   map.yaml/.pgm   the saved SLAM map Nav2 localizes against (absent until mapped)
+  tags.yaml       AprilTags mounted in the site (optional)
 
 Every launch file takes a `site:=<name>` argument and resolves it through
 load_site(), and the coordinator nodes get the resulting file paths.
 """
+import math
 import os
 import tempfile
 from dataclasses import dataclass
@@ -28,7 +30,11 @@ class Site:
     robots_file: str
     positions_file: str
     map_file: str
-    robots: tuple  # dicts from robots.yaml: name, x, y, yaw
+    robots: tuple  # dicts from robots.yaml: name, x, y, yaw, camera
+    tags: tuple    # dicts from tags.yaml: id, x, y, z, yaw, size
+
+    def camera_robots(self):
+        return [r for r in self.robots if r.get('camera', False)]
 
     def require_map(self):
         """The map file, or a clear error if this site hasn't been mapped yet."""
@@ -59,6 +65,11 @@ def load_site(name=DEFAULT_SITE):
     robots_file = os.path.join(directory, 'robots.yaml')
     with open(robots_file, 'r') as f:
         robots = tuple(yaml.safe_load(f)['robots'])
+    tags = ()
+    tags_file = os.path.join(directory, 'tags.yaml')
+    if os.path.isfile(tags_file):
+        with open(tags_file, 'r') as f:
+            tags = tuple((yaml.safe_load(f) or {}).get('tags') or ())
 
     return Site(
         name=name,
@@ -68,6 +79,7 @@ def load_site(name=DEFAULT_SITE):
         positions_file=os.path.join(directory, 'positions.yaml'),
         map_file=os.path.join(directory, 'map.yaml'),
         robots=robots,
+        tags=tags,
     )
 
 
@@ -95,3 +107,48 @@ def nav2_params_for(params_file, robot, namespace):
     yaml.safe_dump(params, out)
     out.close()
     return out.name
+
+
+TAG_SDF = """<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="apriltag_{id}">
+    <static>true</static>
+    <link name="link">
+      <!-- A thin square showing the tag on its +z face; the spawn pose turns +z to
+           face the tag's yaw. Visual only, so it doesn't change the map. -->
+      <visual name="tag">
+        <geometry><box><size>{edge} {edge} 0.002</size></box></geometry>
+        <material>
+          <script>
+            <uri>file://{materials}/scripts</uri>
+            <uri>file://{materials}/textures</uri>
+            <name>AprilTag/tag36h11_{id}</name>
+          </script>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>
+"""
+
+
+def tag_spawn_args(tag, materials_dir):
+    """spawn_entity.py arguments for one tag from tags.yaml.
+
+    Writes the tag's SDF to a temp file. materials_dir holds scripts/apriltag.material
+    and textures/tag36h11_<id>.png (fleet_sim_gazebo/models/apriltag/materials).
+    """
+    sdf = TAG_SDF.format(
+        id=int(tag['id']), edge=float(tag['size']) * 10.0 / 8.0, materials=materials_dir)
+    out = tempfile.NamedTemporaryFile(
+        'w', suffix='.sdf', prefix=f'apriltag_{tag["id"]}_', delete=False)
+    out.write(sdf)
+    out.close()
+    # Roll -90 deg turns the square's +z face to point along +y (yaw 90 deg); the
+    # yaw then turns it to the tag's own heading.
+    return [
+        '-file', out.name,
+        '-entity', f'apriltag_{tag["id"]}',
+        '-x', str(tag['x']), '-y', str(tag['y']), '-z', str(tag['z']),
+        '-R', str(-math.pi / 2), '-P', '0.0', '-Y', str(float(tag['yaw']) - math.pi / 2),
+    ]

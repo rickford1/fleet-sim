@@ -15,6 +15,7 @@ find_package(fleet_bringup REQUIRED)
 install(DIRECTORY
   launch
   worlds
+  models
   DESTINATION share/${PROJECT_NAME}
 )
 

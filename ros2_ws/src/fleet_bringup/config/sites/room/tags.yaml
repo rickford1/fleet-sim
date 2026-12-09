@@ -1,0 +1,15 @@
+# AprilTags (family tag36h11) mounted in this site, in map coordinates.
+#
+# The sim spawns each one on the wall, and every camera robot's tag_localizer uses
+# them as ground truth: when a stopped robot sees a tag, AMCL is reset to the pose
+# the tag implies. On the real floor these are the printed tags.
+#
+#   x, y, z  centre of the tag, metres (z = camera height, so the robot sees it head-on)
+#   yaw      the direction the tag's face points, radians (1.5708 = facing +y)
+#   size     edge of the black square, metres (the printed square with its white
+#            margin is size * 10 / 8)
+tags:
+  # Home tags: one on the south wall in front of each home. A camera robot's home
+  # faces its tag (yaw -1.5708 in robots.yaml).
+  - {id: 0, x: -4.0, y: -4.897, z: 0.28, yaw: 1.5708, size: 0.16}  # robot1 home
+  - {id: 1, x: 4.0, y: -4.897, z: 0.28, yaw: 1.5708, size: 0.16}   # robot2 home
