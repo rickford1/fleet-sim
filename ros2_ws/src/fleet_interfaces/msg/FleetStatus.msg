@@ -4,5 +4,5 @@ builtin_interfaces/Time stamp
 RobotStatus[] robots
 # Waiting tasks, in the order they will run.
 TaskInfo[] queue
-# Every destination a task can be sent to.
-string[] positions
+# Every destination a task can be sent to, sorted by label.
+PositionInfo[] positions

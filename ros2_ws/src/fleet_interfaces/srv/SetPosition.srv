@@ -1,0 +1,10 @@
+# Add a named position to the registry, or move an existing one. Saved to
+# fleet_bringup/config/positions.yaml so it survives restarts.
+# Labels are letters, digits and underscores; "home_*" labels are reserved.
+string label
+float64 x
+float64 y
+float64 yaw  # radians
+---
+bool success
+string message

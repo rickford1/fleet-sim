@@ -5,10 +5,10 @@
 # Homes are not listed here: each robot's spawn pose in robots.yaml is
 # registered automatically as "home_<name>".
 #
-# The room is 10 x 10 m centred on the origin, with a crate at (2, 2) and a
-# shelf at (-2, -1.5).
+# The dispatcher rewrites this file when positions are added, moved or removed
+# (e.g. from the dispatcher GUI), so comments other than this header are lost.
 positions:
-  pos_a: {x: 3.5, y: 3.5}
+  pos_a: {x: 3.5, y: 3.5, yaw: 0.0}
   pos_b: {x: -3.5, y: 3.5, yaw: 3.1416}
   pos_c: {x: 0.0, y: -3.5, yaw: -1.5708}
-  pos_d: {x: 0.0, y: 1.5, yaw: 1.5708}
+  pos_d: {x: 0.0, y: 1.5, yaw: 2.2689}

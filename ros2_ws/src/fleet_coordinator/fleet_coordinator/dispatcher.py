@@ -16,22 +16,25 @@ run next and assigns it to a robot:
 A task that fails (Nav2 gives up) is dropped and logged, not retried.
 
 /fleet/recall (std_srvs/Trigger) drops every task, queued and in progress, and
-sends every robot home. The dispatcher's state is published on /fleet/status
+sends every robot home. /fleet/set_position and /fleet/remove_position edit the
+position registry and save it back to positions.yaml. The dispatcher's state is published on /fleet/status
 (fleet_interfaces/FleetStatus) for the GUI and anything else that wants it.
 """
 import itertools
-import os
+import math
+import re
 from dataclasses import dataclass
 
 import rclpy
-from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Trigger
 
-from fleet_interfaces.msg import FleetStatus, RobotStatus, TaskInfo
-from fleet_interfaces.srv import SubmitTask
-from fleet_coordinator.registry import home_label, load_positions, load_robots
+from fleet_bringup.site import DEFAULT_SITE, load_site
+from fleet_interfaces.msg import FleetStatus, PositionInfo, RobotStatus, TaskInfo
+from fleet_interfaces.srv import RemovePosition, SetPosition, SubmitTask
+from fleet_coordinator.registry import (
+    Pose2D, home_label, is_home_label, load_positions, load_robots, save_positions)
 from fleet_coordinator.robot_adapter import RobotAdapter
 
 
@@ -61,15 +64,15 @@ class Dispatcher(Node):
     def __init__(self):
         super().__init__('dispatcher')
 
-        config = os.path.join(get_package_share_directory('fleet_bringup'), 'config')
-        robots_file = self.declare_parameter(
-            'robots_file', os.path.join(config, 'robots.yaml')).value
-        positions_file = self.declare_parameter(
-            'positions_file', os.path.join(config, 'positions.yaml')).value
+        # The launch files pass the site's files; the defaults are the default site's.
+        site = load_site(DEFAULT_SITE)
+        robots_file = self.declare_parameter('robots_file', site.robots_file).value
+        positions_file = self.declare_parameter('positions_file', site.positions_file).value
         # How long to wait for every robot's path estimate before deciding anyway.
         self.cost_timeout = self.declare_parameter('cost_timeout', 5.0).value
 
         homes = load_robots(robots_file)
+        self.positions_file = positions_file
         self.positions = load_positions(positions_file, homes)
         self.robots = [RobotAdapter(self, name, home) for name, home in homes.items()]
 
@@ -87,6 +90,8 @@ class Dispatcher(Node):
 
         self.create_service(SubmitTask, '/fleet/submit_task', self._on_submit)
         self.create_service(Trigger, '/fleet/recall', self._on_recall)
+        self.create_service(SetPosition, '/fleet/set_position', self._on_set_position)
+        self.create_service(RemovePosition, '/fleet/remove_position', self._on_remove_position)
         # Transient local: a GUI that starts later still gets the latest status at once.
         self.status_pub = self.create_publisher(
             FleetStatus, '/fleet/status',
@@ -119,7 +124,7 @@ class Dispatcher(Node):
         return response
 
     def _on_recall(self, request, response):
-        dropped = self.queue + [t for t in self.assignment.values() if t is not None]
+        dropped = self._all_tasks()
         self.queue = []
         self._round = None  # any cost answers still in flight are ignored
         sent = 0
@@ -140,6 +145,64 @@ class Dispatcher(Node):
         self.get_logger().warn(
             f'RECALL: {response.message}'
             + (f' ({", ".join(t.id for t in dropped)})' if dropped else ''))
+        self._publish_status()
+        return response
+
+    # ---- position registry -------------------------------------------------
+
+    def _on_set_position(self, request, response):
+        label = request.label.strip()
+        error = self._check_editable(label)
+        if error is None and not re.fullmatch(r'[A-Za-z0-9_]+', label):
+            error = 'Labels can only contain letters, digits and underscores'
+        if error is None and not all(map(math.isfinite, (request.x, request.y, request.yaw))):
+            error = 'x, y and yaw must be numbers'
+        if error:
+            response.success, response.message = False, error
+            return response
+
+        verb = 'Moved' if label in self.positions else 'Added'
+        # Wrap yaw into (-pi, pi] so the file stays readable.
+        yaw = math.atan2(math.sin(request.yaw), math.cos(request.yaw))
+        self.positions[label] = Pose2D(request.x, request.y, yaw)
+        return self._save_registry(response, f'{verb} {label} at ({request.x:.2f}, {request.y:.2f})')
+
+    def _on_remove_position(self, request, response):
+        label = request.label.strip()
+        error = self._check_editable(label)
+        if error is None and label not in self.positions:
+            error = f'No position called "{label}"'
+        if error is None:
+            users = [t.id for t in self._all_tasks() if t.destination == label]
+            if users:
+                error = f'{label} is the destination of {", ".join(users)}'
+        if error:
+            response.success, response.message = False, error
+            return response
+
+        del self.positions[label]
+        return self._save_registry(response, f'Removed {label}')
+
+    def _check_editable(self, label):
+        if not label:
+            return 'Give the position a label'
+        if is_home_label(label):
+            return 'Homes come from robots.yaml and can\'t be edited here'
+        return None
+
+    def _all_tasks(self):
+        return self.queue + [t for t in self.assignment.values() if t is not None]
+
+    def _save_registry(self, response, message):
+        try:
+            path = save_positions(self.positions_file, self.positions)
+        except OSError as e:
+            response.success = False
+            response.message = f'{message}, but saving failed: {e}. It lasts until restart.'
+            self.get_logger().error(response.message)
+        else:
+            response.success, response.message = True, message
+            self.get_logger().info(f'{message} (saved to {path})')
         self._publish_status()
         return response
 
@@ -269,8 +332,10 @@ class Dispatcher(Node):
         return 'home' if name in self.parked else 'idle'
 
     def _publish_status(self):
-        msg = FleetStatus(stamp=self.get_clock().now().to_msg(),
-                          positions=sorted(self.positions))
+        msg = FleetStatus(stamp=self.get_clock().now().to_msg())
+        msg.positions = [
+            PositionInfo(label=label, x=p.x, y=p.y, yaw=p.yaw, is_home=is_home_label(label))
+            for label, p in sorted(self.positions.items())]
         for robot in self.robots:
             task = self.assignment[robot.name]
             msg.robots.append(RobotStatus(

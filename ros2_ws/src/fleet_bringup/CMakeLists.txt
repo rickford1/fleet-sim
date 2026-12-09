@@ -7,11 +7,15 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
 
 install(DIRECTORY
   config
   DESTINATION share/${PROJECT_NAME}
 )
+
+# fleet_bringup.site: resolves a site name to its world, robots, positions and map.
+ament_python_install_package(${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

@@ -1,55 +1,28 @@
 import os
-import tempfile
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-
-def params_for(params_file, robot):
-    """nav2_params.yaml for one robot from robots.yaml.
-
-    Fills in <robot_namespace>, and tells AMCL the robot starts at its home pose
-    (standing in for the home AprilTag), so no manual 2D Pose Estimate is needed.
-    """
-    name = robot['name']
-    with open(params_file, 'r') as f:
-        params = yaml.safe_load(f.read().replace('<robot_namespace>', f'/{name}'))
-    amcl = params['amcl']['ros__parameters']
-    amcl['set_initial_pose'] = True
-    amcl['initial_pose'] = {
-        'x': float(robot['x']),
-        'y': float(robot['y']),
-        'z': 0.0,
-        'yaw': float(robot.get('yaw', 0.0)),
-    }
-    out = tempfile.NamedTemporaryFile(
-        'w', suffix='.yaml', prefix=f'nav2_params_{name}_', delete=False)
-    yaml.safe_dump(params, out)
-    out.close()
-    return out.name
+from fleet_bringup.site import DEFAULT_SITE, available_sites, load_site, nav2_params_for
 
 
-def generate_launch_description():
+def launch_setup(context):
     bringup_dir = get_package_share_directory('nav2_bringup')
     nav_pkg = get_package_share_directory('fleet_navigation')
-    fleet_pkg = get_package_share_directory('fleet_bringup')
 
-    map_file = os.path.join(nav_pkg, 'maps', 'fleet_world_map.yaml')
+    site = load_site(LaunchConfiguration('site').perform(context))
+    map_file = site.require_map()
     base_params = os.path.join(nav_pkg, 'config', 'nav2_params.yaml')
 
-    robots_file = os.path.join(fleet_pkg, 'config', 'robots.yaml')
-    with open(robots_file, 'r') as f:
-        robots = yaml.safe_load(f)['robots']
-
     # One full Nav2 stack (map_server, AMCL, planner, controller, bt_navigator...)
-    # per robot, each pushed into its own namespace, all pointed at the same shared
-    # map - matching the robots.yaml roster that multi_robot_sim.launch.py spawns.
+    # per robot, each pushed into its own namespace, all pointed at the site's
+    # shared map - matching the robots.yaml roster that multi_robot_sim.launch.py spawns.
     actions = []
-    for robot in robots:
+    for robot in site.robots:
         name = robot['name']
         actions.append(
             IncludeLaunchDescription(
@@ -60,7 +33,7 @@ def generate_launch_description():
                     'namespace': name,
                     'use_namespace': 'True',
                     'map': map_file,
-                    'params_file': params_for(base_params, robot),
+                    'params_file': nav2_params_for(base_params, robot, namespace=name),
                     'use_sim_time': 'true',
                 }.items(),
             )
@@ -74,7 +47,7 @@ def generate_launch_description():
             executable='fleet_state',
             name='fleet_state',
             output='screen',
-            parameters=[{'use_sim_time': True, 'robots_file': robots_file}],
+            parameters=[{'use_sim_time': True, 'robots_file': site.robots_file}],
         )
     )
 
@@ -88,10 +61,19 @@ def generate_launch_description():
             output='screen',
             parameters=[{
                 'use_sim_time': True,
-                'robots_file': robots_file,
-                'positions_file': os.path.join(fleet_pkg, 'config', 'positions.yaml'),
+                'robots_file': site.robots_file,
+                'positions_file': site.positions_file,
             }],
         )
     )
 
-    return LaunchDescription(actions)
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'site', default_value=DEFAULT_SITE,
+            description=f'Which site to load: {", ".join(available_sites())}'),
+        OpaqueFunction(function=launch_setup),
+    ])

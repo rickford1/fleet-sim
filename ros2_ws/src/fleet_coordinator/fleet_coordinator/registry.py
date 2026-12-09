@@ -3,6 +3,7 @@
 Any map works as long as its positions are defined in positions.yaml. Each
 robot's spawn pose in robots.yaml is added as "home_<name>".
 """
+import os
 from dataclasses import dataclass
 
 import yaml
@@ -36,3 +37,35 @@ def load_positions(positions_file, homes):
 
 def home_label(robot_name):
     return f'home_{robot_name}'
+
+
+def is_home_label(label):
+    return label.startswith('home_')
+
+
+SAVED_HEADER = """\
+# Position registry: named places on the map that tasks can send a robot to.
+# Coordinates are in the map frame, in metres; yaw (radians) is the heading the
+# robot ends up facing and defaults to 0 (facing +x).
+#
+# Homes are not listed here: each robot's spawn pose in robots.yaml is
+# registered automatically as "home_<name>".
+#
+# The dispatcher rewrites this file when positions are added, moved or removed
+# (e.g. from the dispatcher GUI), so comments other than this header are lost.
+"""
+
+
+def save_positions(positions_file, positions):
+    """Writes every non-home position back to positions_file.
+
+    Returns the real path written (the installed file is a symlink to the
+    source tree under colcon --symlink-install, so edits land in src/).
+    """
+    entries = {label: {'x': round(p.x, 3), 'y': round(p.y, 3), 'yaw': round(p.yaw, 4)}
+               for label, p in sorted(positions.items()) if not is_home_label(label)}
+    path = os.path.realpath(positions_file)
+    with open(path, 'w') as f:
+        f.write(SAVED_HEADER)
+        yaml.safe_dump({'positions': entries}, f, default_flow_style=None, sort_keys=False)
+    return path

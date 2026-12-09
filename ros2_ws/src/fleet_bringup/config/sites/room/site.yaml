@@ -1,0 +1,5 @@
+# The original 10 x 10 m walled room with a crate and a shelf.
+description: 10 x 10 m room with two obstacles
+world:
+  package: fleet_sim_gazebo
+  file: worlds/fleet_world.world

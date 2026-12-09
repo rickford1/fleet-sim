@@ -1,0 +1,6 @@
+# Remove a named position from the registry. Refused while a queued or active task
+# is headed there, and for "home_*" entries.
+string label
+---
+bool success
+string message

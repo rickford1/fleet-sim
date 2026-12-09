@@ -26,6 +26,10 @@ assigned across multiple robots.
 - Robot assignment: every free robot plans a path to the task's destination, and the
   shortest path wins (real Nav2 path length, not straight-line distance). This is
   the in-fleet version of Open-RMF's cost bidding.
+- Sites: each world is a self-contained folder (world file reference, robots and
+  homes, positions, map), selected with `site:=<name>`. Only the original 10 × 10 m
+  room exists. Tried the AWS RoboMaker small warehouse and dropped it: too much world
+  for how simple the project is right now.
 - Built our own dispatcher instead of adopting Open-RMF, but with RMF-shaped pieces:
   a dispatcher, a per-robot adapter that is the only thing talking to Nav2, and a
   position registry. Integrating with RMF later (e.g. via `free_fleet`) would be a
@@ -58,6 +62,13 @@ assigned across multiple robots.
 - Home is an entry in the position registry, like any other labeled position.
 - Hardware rollout: prototype AprilTag detection on the Pi 4 first. Once it works,
   bring it to the Pi 5 (Humble in Docker) and the Jetson Nano.
+
+**Later: map view in the dispatcher GUI**
+- A small map in the GUI showing every robot's live position.
+- Click a spot on the map to create a task there; the robots compete for it the
+  same way they do now (shortest path wins).
+- For now, positions are edited in the GUI's Positions tab, with coordinates
+  picked by clicking in RViz.
 
 **Later: AprilTags at pickup / drop-off**
 - Tags at pickup and drop-off locations confirm the robot is at the right spot.

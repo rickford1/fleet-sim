@@ -14,7 +14,6 @@ find_package(fleet_bringup REQUIRED)
 install(DIRECTORY
   launch
   config
-  maps
   DESTINATION share/${PROJECT_NAME}
 )
 

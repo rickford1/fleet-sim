@@ -11,11 +11,9 @@ This is the first piece of the central coordinator; the scheduler will build
 on the same per-robot pose tracking.
 """
 import math
-import os
 
 import rclpy
 import yaml
-from ament_index_python.packages import get_package_share_directory
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -26,15 +24,17 @@ from std_msgs.msg import Header
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException
 
+from fleet_bringup.site import DEFAULT_SITE, load_site
+
 
 class FleetState(Node):
 
     def __init__(self):
         super().__init__('fleet_state')
 
-        default_robots = os.path.join(
-            get_package_share_directory('fleet_bringup'), 'config', 'robots.yaml')
-        robots_file = self.declare_parameter('robots_file', default_robots).value
+        # The launch files pass the site's file; the default is the default site's.
+        robots_file = self.declare_parameter(
+            'robots_file', load_site(DEFAULT_SITE).robots_file).value
         # Covers the other robot's chassis (half-diagonal 0.25 m) plus a margin.
         self.footprint_radius = self.declare_parameter('footprint_radius', 0.30).value
         self.point_spacing = self.declare_parameter('point_spacing', 0.05).value

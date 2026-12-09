@@ -9,7 +9,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TaskInfo.msg"
   "msg/RobotStatus.msg"
   "msg/FleetStatus.msg"
+  "msg/PositionInfo.msg"
   "srv/SubmitTask.srv"
+  "srv/SetPosition.srv"
+  "srv/RemovePosition.srv"
   DEPENDENCIES builtin_interfaces
 )
 

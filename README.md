@@ -28,6 +28,25 @@ source /opt/ros/humble/setup.bash
 colcon build --symlink-install
 ```
 
+### Sites
+
+A *site* is everything that changes when the robots move to a different world. Each one
+is a folder under `ros2_ws/src/fleet_bringup/config/sites/<name>/`:
+
+| File | What it holds |
+|---|---|
+| `site.yaml` | which Gazebo world to load |
+| `robots.yaml` | the robots and their spawn poses, which are also their homes |
+| `positions.yaml` | the position registry: named task destinations |
+| `map.yaml` / `map.pgm` | the saved SLAM map Nav2 localizes against |
+
+One site exists so far: **`room`**, a 10 × 10 m room with two obstacles. To add another
+world, copy its folder, point `site.yaml` at the new world, and map it (see *Mapping a
+site* below).
+
+Every launch file takes `site:=<name>` (default `room`). Pass the same site to the sim
+and to Nav2.
+
 **Terminal 1 — launch the sim** (Gazebo + robot_state_publisher + spawns the robot):
 ```
 source /opt/ros/humble/setup.bash
@@ -49,9 +68,46 @@ source /opt/ros/humble/setup.bash
 ros2 topic echo /odom --field pose.pose.position
 ```
 
+## Mapping a site
+
+Nav2 needs a saved map of the site. To make one (shown for `room`):
+
+**Terminal 1 — one robot in the world** (spawns at the first robot's home):
+```
+ros2 launch fleet_sim_gazebo fleet_sim.launch.py site:=room
+```
+
+**Terminal 2 — SLAM:**
+```
+ros2 launch fleet_navigation slam.launch.py
+```
+
+**Terminal 3 — watch the map build:**
+```
+ros2 launch nav2_bringup rviz_launch.py
+```
+
+**Terminal 4 — drive it around** with teleop until the whole floor is mapped:
+```
+ros2 run teleop_twist_keyboard teleop_twist_keyboard
+```
+
+**Save the map into the site's folder**, then rebuild so the new files get installed:
+```
+ros2 run nav2_map_server map_saver_cli -f ros2_ws/src/fleet_bringup/config/sites/room/map
+cd ros2_ws && colcon build --symlink-install && cd ..
+```
+
+**Then shift the map into world coordinates.** SLAM puts the map's (0, 0) where the robot
+started, which is the first robot's home, not the world's (0, 0). Homes and AMCL's
+starting pose are in world coordinates, so add that home's `x` and `y` to the `origin` in
+the saved `map.yaml`. For example, mapping from a home at (-5.5, -8.8) with SLAM's
+origin `[-1.41, -1.53, 0]` gives `[-6.91, -10.33, 0]`. (No rotation is needed: the IMU
+reports heading relative to the world, so the map comes out already aligned.)
+
 ## Running multiple robots
 
-`fleet_bringup/config/robots.yaml` is the single source of truth for the fleet roster —
+The site's `robots.yaml` is the single source of truth for the fleet roster —
 add, remove, or reposition a robot there and both the sim spawn and Nav2 bringup below
 pick it up automatically, no other files to touch. Each robot gets its own namespace
 (`/robot1/...`, `/robot2/...`) — separate `cmd_vel`, `odom`, `scan`, and `tf` per robot.
@@ -96,8 +152,8 @@ again with `robot2`, etc.).
 
 Each robot starts at its home corner (its pose in `robots.yaml`), and AMCL is told
 it's there, so robots are localized at startup with no 2D Pose Estimate needed.
-Destinations are named in `fleet_bringup/config/positions.yaml` (`pos_a` to `pos_d`),
-plus `home_robot1` and `home_robot2`.
+Destinations are named in the site's `positions.yaml` (the `room` site has `pos_a` to
+`pos_d`), plus `home_robot1` and `home_robot2`.
 
 Submit a task:
 ```
@@ -134,6 +190,16 @@ ros2 run fleet_gui dispatcher_gui
 ```
 It talks only to the dispatcher, so it can be opened and closed at any time while the
 sim is running.
+
+The **Positions** tab edits the position registry: select a row to load it, change it,
+and Save to move it, or type a new label to add one. To pick coordinates off the map,
+choose RViz's **Publish Point** tool and click a spot; X and Y fill in automatically.
+Edits are saved back to the site's `positions.yaml` (homes come from `robots.yaml` and
+are read-only). The same edits work from the command line:
+```
+ros2 service call /fleet/set_position fleet_interfaces/srv/SetPosition "{label: dock_1, x: 2.0, y: -2.5, yaw: 0.0}"
+ros2 service call /fleet/remove_position fleet_interfaces/srv/RemovePosition "{label: dock_1}"
+```
 
 ## Sensor fusion (IMU + wheel odom)
 

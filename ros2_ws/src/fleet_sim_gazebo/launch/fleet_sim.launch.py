@@ -1,28 +1,34 @@
+"""Single un-namespaced robot (topics on /odom, /scan, ...), used for SLAM mapping.
+
+Spawns at the home of the first robot in the site's robots.yaml.
+"""
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from fleet_bringup.site import (
+    DEFAULT_SITE, available_sites, load_site)
 
-def generate_launch_description():
+
+def launch_setup(context):
     gazebo_pkg = get_package_share_directory('gazebo_ros')
-    sim_pkg = get_package_share_directory('fleet_sim_gazebo')
     description_pkg = get_package_share_directory('fleet_robot_description')
     localization_pkg = get_package_share_directory('fleet_localization')
 
-    world_file = os.path.join(sim_pkg, 'worlds', 'fleet_world.world')
-
+    site = load_site(LaunchConfiguration('site').perform(context))
+    home = site.robots[0]
     use_sim_time = LaunchConfiguration('use_sim_time')
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(gazebo_pkg, 'launch', 'gazebo.launch.py')
         ),
-        launch_arguments={'world': world_file}.items(),
+        launch_arguments={'world': site.world_file}.items(),
     )
 
     robot_state_publisher = IncludeLaunchDescription(
@@ -38,7 +44,10 @@ def generate_launch_description():
         arguments=[
             '-topic', 'robot_description',
             '-entity', 'fleet_robot',
+            '-x', str(home['x']),
+            '-y', str(home['y']),
             '-z', '0.05',
+            '-Y', str(home.get('yaw', 0.0)),
         ],
         output='screen',
     )
@@ -50,14 +59,18 @@ def generate_launch_description():
         launch_arguments={'use_sim_time': use_sim_time}.items(),
     )
 
+    return [gazebo, robot_state_publisher, spawn_robot, ekf]
+
+
+def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
             'use_sim_time',
             default_value='true',
             description='Use simulation (Gazebo) clock if true',
         ),
-        gazebo,
-        robot_state_publisher,
-        spawn_robot,
-        ekf,
+        DeclareLaunchArgument(
+            'site', default_value=DEFAULT_SITE,
+            description=f'Which site to load: {", ".join(available_sites())}'),
+        OpaqueFunction(function=launch_setup),
     ])
