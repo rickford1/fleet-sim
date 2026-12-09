@@ -49,8 +49,10 @@ assigned across multiple robots.
 - Scheduler is a ROS 2 node.
 
 **Sim-to-real**
-- Real platform: diff-drive, fully custom. Details (microcontroller/compute,
-  how much code ports unchanged) TBD once sim is working.
+- Real platform: diff-drive, fully custom. See [hardware-brief.md](hardware-brief.md)
+  for the specs the sim fixes, the parts still to choose, and the bring-up order.
+- The real robot publishes the same topics as the sim (`cmd_vel` in; `wheel/odom`,
+  `imu`, `scan`, camera out), so everything above the drivers runs unchanged.
 
 ## Roadmap
 
